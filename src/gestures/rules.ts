@@ -28,6 +28,9 @@ export const GESTURE_LABELS: Record<GestureId, string> = {
   ROCK: 'Rock',
 };
 
+/** Kolejność klas używana w zbiorze danych i w wyjściu modelu ML. Nie zmieniaj po zebraniu danych! */
+export const GESTURE_IDS = Object.keys(GESTURE_LABELS) as GestureId[];
+
 // Wzorce: znaki to stany palców (kciuk, wskazujący, środkowy, serdeczny, mały).
 // '1' = wyprostowany, '0' = zgięty, '?' = dowolny.
 // Gesty liczbowe (1-5) liczą także kciuk, np. kciuk + wskazujący + środkowy = trzy palce.
