@@ -1,10 +1,47 @@
+import { useCallback, useMemo, useState } from 'react';
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import HandTracker from './components/HandTracker';
+import { normalizeLandmarks } from './gestures/normalize';
+import { classifyGesture, GESTURE_LABELS, type GestureId } from './gestures/rules';
+import { GestureStabilizer } from './gestures/stabilizer';
 
 export default function App() {
+  const stabilizer = useMemo(() => new GestureStabilizer(5), []);
+  const [gesture, setGesture] = useState<GestureId>('NONE');
+  const [fingers, setFingers] = useState('-----');
+  const [debug, setDebug] = useState('');
+
+  const handleLandmarks = useCallback(
+    (landmarks: NormalizedLandmark[] | null) => {
+      if (!landmarks) {
+        setFingers('-----');
+        setDebug('');
+        setGesture(stabilizer.update('NONE'));
+        return;
+      }
+      const { gesture: raw, fingers: states, metrics } = classifyGesture(
+        normalizeLandmarks(landmarks),
+      );
+      setFingers(states.map((f) => (f ? '1' : '0')).join(''));
+      setDebug(
+        `kciuk=${metrics.thumb.toFixed(2)}  wsk=${metrics.fingers[0].toFixed(2)}  ` +
+          `sro=${metrics.fingers[1].toFixed(2)}  ser=${metrics.fingers[2].toFixed(2)}  ` +
+          `maly=${metrics.fingers[3].toFixed(2)}`,
+      );
+      setGesture(stabilizer.update(raw));
+    },
+    [stabilizer],
+  );
+
   return (
     <main style={{ padding: 24 }}>
-      <h1 style={{ fontSize: '1.8rem', lineHeight: 1.3 }}>Wirtualny instrument sterowany gestami dłoni</h1>
-      <HandTracker onLandmarks={(l) => l && console.debug('landmarks:', l.length)} />
+      <h1 style={{ fontSize: '1.8rem', lineHeight: 1.3 }}>
+        Wirtualny instrument sterowany gestami dłoni
+      </h1>
+      <HandTracker onLandmarks={handleLandmarks} />
+      <h2>Gest: {GESTURE_LABELS[gesture]}</h2>
+      <p>Palce (kciuk, wskazujący, środkowy, serdeczny, mały): {fingers}</p>
+      <p style={{ fontFamily: 'monospace', opacity: 0.8 }}>Debug: {debug || 'brak dłoni'}</p>
     </main>
   );
 }
