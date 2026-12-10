@@ -3,6 +3,7 @@ import { DrawingUtils, HandLandmarker, type NormalizedLandmark } from '@mediapip
 import { createHandLandmarker } from '../hand-tracking/handLandmarker';
 
 type Props = {
+  /** Wywoływane dla każdej nowej klatki: 21 landmarków lub null, gdy brak dłoni. */
   onLandmarks?: (landmarks: NormalizedLandmark[] | null) => void;
 };
 
@@ -61,7 +62,7 @@ export default function HandTracker({ onLandmarks }: Props) {
         const loop = () => {
           if (cancelled || !landmarker) return;
 
-          
+          // przetwarzamy tylko nowe klatki z kamery
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
             const result = landmarker.detectForVideo(video, performance.now());
@@ -70,10 +71,10 @@ export default function HandTracker({ onLandmarks }: Props) {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             if (hand) {
               drawing.drawConnectors(hand, HandLandmarker.HAND_CONNECTIONS, {
-                color: '#00FF88',
+                color: '#7cf5b8',
                 lineWidth: 3,
               });
-              drawing.drawLandmarks(hand, { color: '#FF3366', radius: 3 });
+              drawing.drawLandmarks(hand, { color: '#ff5c8a', radius: 3 });
             }
             onLandmarksRef.current?.(hand);
 
@@ -103,26 +104,16 @@ export default function HandTracker({ onLandmarks }: Props) {
     };
   }, []);
 
- 
-  const mirrored = { transform: 'scaleX(-1)' } as const;
-
   return (
-    <div>
-      <div style={{ position: 'relative', width: WIDTH, height: HEIGHT, background: '#000' }}>
-        <video
-          ref={videoRef}
-          playsInline
-          muted
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', ...mirrored }}
-        />
-        <canvas
-          ref={canvasRef}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', ...mirrored }}
-        />
+    <div className="card flush">
+      <div className="stage">
+        <video ref={videoRef} playsInline muted />
+        <canvas ref={canvasRef} />
       </div>
-      <p>
-        Status: {status} | FPS: {fps}
-      </p>
+      <div className="stage-status">
+        <span>{status}</span>
+        <span>{fps} FPS</span>
+      </div>
     </div>
   );
 }
