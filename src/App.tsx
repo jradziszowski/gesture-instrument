@@ -4,11 +4,13 @@ import HandTracker from './components/HandTracker';
 import DataCollector from './components/DataCollector';
 import Trainer from './components/Trainer';
 import AudioPanel from './components/AudioPanel';
+import Pads from './components/Pads';
+import SoundCard from './components/SoundCard';
 import { normalizeLandmarks, toFeatureVector } from './gestures/normalize';
 import { classifyGesture, GESTURE_LABELS, type GestureId } from './gestures/rules';
 import { GestureStabilizer } from './gestures/stabilizer';
 import { isModelLoaded, loadModel, predictGesture } from './ml/classifier';
-import { Instrument } from './audio/instrument';
+import { GESTURE_NOTES, Instrument } from './audio/instrument';
 import { GestureTrigger, type GestureEvent } from './audio/gestureTrigger';
 import {
   DEFAULT_MOTION_SETTINGS,
@@ -18,20 +20,14 @@ import {
   type MotionState,
 } from './audio/motion';
 
-type Tab = 'live' | 'audio' | 'collect' | 'train';
-const TABS: Array<[Tab, string]> = [
-  ['live', 'Podgląd'],
-  ['audio', 'Dźwięk'],
-  ['collect', 'Zbieranie danych'],
-  ['train', 'Trening i ewaluacja'],
-];
-
+type Mode = 'play' | 'data';
+type DataTab = 'collect' | 'train';
 type Source = 'rules' | 'ml';
+
 const SOURCES: Array<[Source, string]> = [
   ['rules', 'Reguły'],
   ['ml', 'Model ML'],
 ];
-
 const FINGER_NAMES = ['Kciuk', 'Wskazujący', 'Środkowy', 'Serdeczny', 'Mały'];
 
 /** Poniżej tej pewności model ML zwraca „Brak gestu”. */
@@ -57,20 +53,54 @@ export default function App() {
   const [motionSettings, setMotionSettings] = useState<MotionSettings>(DEFAULT_MOTION_SETTINGS);
   const motionSettingsRef = useRef<MotionSettings>(DEFAULT_MOTION_SETTINGS);
 
-  const [tab, setTab] = useState<Tab>('live');
+  const [mode, setMode] = useState<Mode>('play');
+  const [dataTab, setDataTab] = useState<DataTab>('collect');
   const [source, setSource] = useState<Source>('rules');
   const sourceRef = useRef<Source>('rules');
   const [gesture, setGesture] = useState<GestureId>('NONE');
   const [fingers, setFingers] = useState('-----');
-  const [debug, setDebug] = useState('');
   const [modelReady, setModelReady] = useState(false);
   const [mlGesture, setMlGesture] = useState<GestureId>('NONE');
   const [mlConf, setMlConf] = useState(0);
+
+  const [audioOn, setAudioOn] = useState(false);
+  const [volume, setVolume] = useState(-8);
+  const [audioError, setAudioError] = useState('');
+  const [tapped, setTapped] = useState<GestureId | null>(null);
 
   useEffect(() => {
     loadModel().then(setModelReady);
     return () => instrument.dispose();
   }, [instrument]);
+
+  const enableAudio = async () => {
+    try {
+      await instrument.start();
+      instrument.setVolumeDb(volume);
+      setAudioOn(true);
+      setAudioError('');
+    } catch (e) {
+      setAudioError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const changeVolume = (db: number) => {
+    setVolume(db);
+    instrument.setVolumeDb(db);
+  };
+
+  const tapPad = (g: GestureId) => {
+    if (!audioOn) {
+      setAudioError('Najpierw włącz dźwięk.');
+      return;
+    }
+    instrument.noteOn(g);
+    setTapped(g);
+    window.setTimeout(() => {
+      instrument.noteOff();
+      setTapped(null);
+    }, 350);
+  };
 
   const changeMotionSettings = (s: MotionSettings) => {
     motionSettingsRef.current = s;
@@ -87,7 +117,6 @@ export default function App() {
       latest.current = landmarks;
       if (!landmarks) {
         setFingers('-----');
-        setDebug('');
         const rule = ruleStabilizer.update('NONE');
         const ml = mlStabilizer.update('NONE');
         setGesture(rule);
@@ -107,13 +136,8 @@ export default function App() {
       instrument.applyMotion(smoothed, motionSettingsRef.current);
 
       // klasyfikator regułowy
-      const { gesture: raw, fingers: states, metrics } = classifyGesture(points);
+      const { gesture: raw, fingers: states } = classifyGesture(points);
       setFingers(states.map((f) => (f ? '1' : '0')).join(''));
-      setDebug(
-        `kciuk=${metrics.thumb.toFixed(2)}  wsk=${metrics.fingers[0].toFixed(2)}  ` +
-          `sro=${metrics.fingers[1].toFixed(2)}  ser=${metrics.fingers[2].toFixed(2)}  ` +
-          `maly=${metrics.fingers[3].toFixed(2)}`,
-      );
       const rule = ruleStabilizer.update(raw);
       setGesture(rule);
 
@@ -132,8 +156,10 @@ export default function App() {
     [ruleStabilizer, mlStabilizer, trigger, motionSmoother, instrument],
   );
 
-  const mainGesture = source === 'ml' && modelReady ? mlGesture : gesture;
   const handVisible = fingers !== '-----';
+  const mainGesture = source === 'ml' && modelReady ? mlGesture : gesture;
+  const mainNotes = GESTURE_NOTES[mainGesture]?.join(' + ');
+  const mismatch = modelReady && handVisible && gesture !== mlGesture;
 
   return (
     <div className="app">
@@ -154,27 +180,39 @@ export default function App() {
           <span className={`pill ${modelReady ? 'on' : ''}`}>
             {modelReady ? 'Model ML gotowy' : 'Model ML: brak'}
           </span>
-          <span className={`pill ${instrument.ready ? 'on' : ''}`}>
-            {instrument.ready ? 'Dźwięk włączony' : 'Dźwięk wyłączony'}
+          <span className={`pill ${audioOn ? 'on' : ''}`}>
+            {audioOn ? 'Dźwięk włączony' : 'Dźwięk wyłączony'}
           </span>
         </div>
       </header>
 
       <div className="layout">
-        <HandTracker onLandmarks={handleLandmarks} />
+        <HandTracker
+          onLandmarks={handleLandmarks}
+          overlay={
+            mainGesture !== 'NONE' && (
+              <div className="badge">
+                <b>{GESTURE_LABELS[mainGesture]}</b>
+                {mainNotes && <span>{mainNotes}</span>}
+              </div>
+            )
+          }
+        />
 
         <aside className="side">
           <div className="card">
             <div className="label">Rozpoznany gest</div>
             <div className={`gesture-name ${mainGesture === 'NONE' ? 'idle' : ''}`}>
-              {GESTURE_LABELS[mainGesture]}
+              {handVisible ? GESTURE_LABELS[mainGesture] : 'Pokaż dłoń'}
             </div>
             <div className="sub">
-              {source === 'ml' && modelReady
-                ? `Pewność modelu: ${mlConf}%`
-                : `Reguły geometryczne · palce ${fingers}`}
+              {!handVisible
+                ? 'Ustaw dłoń przed kamerą, aby zacząć grać'
+                : source === 'ml' && modelReady
+                  ? `Pewność modelu: ${mlConf}%`
+                  : `Reguły geometryczne · palce ${fingers}`}
             </div>
-            {source === 'ml' && modelReady && (
+            {source === 'ml' && modelReady && handVisible && (
               <div className="bar" aria-hidden>
                 <span style={{ width: `${mlConf}%` }} />
               </div>
@@ -206,52 +244,77 @@ export default function App() {
             </div>
           </div>
 
-          <div className="card">
+          <SoundCard
+            instrument={instrument}
+            enabled={audioOn}
+            onEnable={enableAudio}
+            volume={volume}
+            onVolume={changeVolume}
+            error={audioError}
+          />
+
+          <div className={`card compare ${mismatch ? 'mismatch' : ''}`}>
             <div className="label">Porównanie klasyfikatorów</div>
             <p style={{ margin: '8px 0 2px' }}>
-              <b>Reguły:</b> {GESTURE_LABELS[gesture]}
+              <b>Reguły:</b> {handVisible ? GESTURE_LABELS[gesture] : '-'}
             </p>
             <p style={{ margin: 0 }}>
               <b>Model ML:</b>{' '}
-              {modelReady ? `${GESTURE_LABELS[mlGesture]} (${mlConf}%)` : 'wytrenuj w zakładce Trening'}
+              {!modelReady
+                ? 'wytrenuj w zakładce Dane i ML'
+                : handVisible
+                  ? `${GESTURE_LABELS[mlGesture]} (${mlConf}%)`
+                  : '-'}
             </p>
+            {mismatch && <p className="warn">Klasyfikatory się nie zgadzają</p>}
           </div>
         </aside>
       </div>
 
-      <nav className="tabs" aria-label="Sekcje">
-        {TABS.map(([id, name]) => (
-          <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-            {name}
-          </button>
-        ))}
+      <Pads active={tapped ?? (handVisible ? mainGesture : 'NONE')} onTap={tapPad} />
+
+      <nav className="tabs" aria-label="Widok">
+        <button className={mode === 'play' ? 'active' : ''} onClick={() => setMode('play')}>
+          Graj
+        </button>
+        <button className={mode === 'data' ? 'active' : ''} onClick={() => setMode('data')}>
+          Dane i ML
+        </button>
       </nav>
 
-      <section className="card">
-        {tab === 'live' && (
-          <>
-            <h2>Jak grać</h2>
-            <p className="sub">
-              Wejdź w zakładkę „Dźwięk”, kliknij „Włącz dźwięk” i pokaż gest do kamery. Każdy gest
-              gra własny dźwięk, dopóki go trzymasz. Pięść albo zniknięcie dłoni wyciszają
-              instrument.
-            </p>
-            <h3>Podgląd techniczny</h3>
-            <p className="mono">{debug || 'brak dłoni w kadrze'}</p>
-          </>
-        )}
-        {tab === 'audio' && (
-          <AudioPanel
-            instrument={instrument}
-            lastEvent={lastEvent}
-            motion={motion}
-            settings={motionSettings}
-            onSettingsChange={changeMotionSettings}
-          />
-        )}
-        {tab === 'collect' && <DataCollector latestLandmarks={latest} />}
-        {tab === 'train' && <Trainer onModelChange={() => setModelReady(isModelLoaded())} />}
-      </section>
+      {mode === 'play' && (
+        <AudioPanel
+          lastEvent={lastEvent}
+          motion={motion}
+          settings={motionSettings}
+          onSettingsChange={changeMotionSettings}
+        />
+      )}
+
+      {mode === 'data' && (
+        <>
+          <div className="segmented" role="group" aria-label="Narzędzia ML">
+            <button
+              className={dataTab === 'collect' ? 'active' : ''}
+              onClick={() => setDataTab('collect')}
+            >
+              Zbieranie danych
+            </button>
+            <button
+              className={dataTab === 'train' ? 'active' : ''}
+              onClick={() => setDataTab('train')}
+            >
+              Trening i ewaluacja
+            </button>
+          </div>
+          <section className="card">
+            {dataTab === 'collect' && <DataCollector latestLandmarks={latest} />}
+            {dataTab === 'train' && (
+              <Trainer onModelChange={() => setModelReady(isModelLoaded())} />
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

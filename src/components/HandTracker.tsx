@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DrawingUtils, HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { createHandLandmarker } from '../hand-tracking/handLandmarker';
 
 type Props = {
   /** Wywoływane dla każdej nowej klatki: 21 landmarków lub null, gdy brak dłoni. */
   onLandmarks?: (landmarks: NormalizedLandmark[] | null) => void;
+  /** Element rysowany na obrazie z kamery (np. etykieta rozpoznanego gestu). */
+  overlay?: ReactNode;
 };
 
 const WIDTH = 640;
 const HEIGHT = 480;
 
-export default function HandTracker({ onLandmarks }: Props) {
+export default function HandTracker({ onLandmarks, overlay }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onLandmarksRef = useRef(onLandmarks);
@@ -109,6 +111,7 @@ export default function HandTracker({ onLandmarks }: Props) {
       <div className="stage">
         <video ref={videoRef} playsInline muted />
         <canvas ref={canvasRef} />
+        {overlay}
       </div>
       <div className="stage-status">
         <span>{status}</span>

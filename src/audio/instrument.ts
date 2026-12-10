@@ -30,6 +30,7 @@ export class Instrument {
   private filter: Tone.Filter | null = null;
   private level: Tone.Gain | null = null;
   private volume: Tone.Volume | null = null;
+  private analyser: Tone.Analyser | null = null;
   private current: string[] = [];
 
   get ready(): boolean {
@@ -41,6 +42,8 @@ export class Instrument {
     await Tone.start();
     if (this.synth) return;
     this.volume = new Tone.Volume(-8).toDestination();
+    this.analyser = new Tone.Analyser('waveform', 256);
+    this.volume.connect(this.analyser);
     this.level = new Tone.Gain(1).connect(this.volume);
     this.filter = new Tone.Filter(FILTER_MAX_HZ, 'lowpass').connect(this.level);
     this.synth = new Tone.PolySynth(Tone.Synth, {
@@ -61,6 +64,13 @@ export class Instrument {
     if (!this.synth || this.current.length === 0) return;
     this.synth.triggerRelease(this.current, Tone.now());
     this.current = [];
+  }
+
+  /** Aktualny przebieg dźwięku (wartości -1..1) do wizualizacji; null, gdy dźwięk jest wyłączony. */
+  getWaveform(): Float32Array | null {
+    if (!this.analyser) return null;
+    const v = this.analyser.getValue();
+    return Array.isArray(v) ? v[0] : v;
   }
 
   setVolumeDb(db: number): void {
@@ -97,6 +107,8 @@ export class Instrument {
     this.filter?.dispose();
     this.level?.dispose();
     this.volume?.dispose();
+    this.analyser?.dispose();
+    this.analyser = null;
     this.synth = null;
     this.filter = null;
     this.level = null;
