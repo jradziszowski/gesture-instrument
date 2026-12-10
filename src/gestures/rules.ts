@@ -31,30 +31,29 @@ export const GESTURE_LABELS: Record<GestureId, string> = {
 /** Kolejność klas używana w zbiorze danych i w wyjściu modelu ML. Nie zmieniaj po zebraniu danych! */
 export const GESTURE_IDS = Object.keys(GESTURE_LABELS) as GestureId[];
 
-// Wzorce: znaki to stany palców (kciuk, wskazujący, środkowy, serdeczny, mały).
+// Gesty specjalne, sprawdzane w pierwszej kolejności.
+// Klucz = stany palców (kciuk, wskazujący, środkowy, serdeczny, mały):
 // '1' = wyprostowany, '0' = zgięty, '?' = dowolny.
-// Gesty liczbowe (1-5) liczą także kciuk, np. kciuk + wskazujący + środkowy = trzy palce.
-const PATTERNS: Array<[string, GestureId]> = [
-  ['01000', 'ONE'],
-  ['01100', 'TWO'],
-  ['11000', 'TWO'],
-  ['01110', 'THREE'],
-  ['11100', 'THREE'],
-  ['01111', 'FOUR'],
-  ['11110', 'FOUR'],
-  ['11111', 'FIVE'],
+const SPECIAL: Array<[string, GestureId]> = [
   ['10000', 'THUMB'],
   ['00001', 'PINKY'],
   ['10001', 'SHAKA'],
   ['?1001', 'ROCK'],
-  // pięść (00000) i każda inna kombinacja = 'NONE' (brak aktywnego gestu)
 ];
 
+// Gesty liczbowe: rozpoznawane po LICZBIE wyprostowanych palców (kciuk też się liczy),
+// niezależnie od tego, które to palce, np. środkowy + serdeczny + mały = trzy palce.
+const BY_COUNT: GestureId[] = ['NONE', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'];
+
 function matchGesture(key: string): GestureId {
-  for (const [pattern, id] of PATTERNS) {
+  for (const [pattern, id] of SPECIAL) {
     if ([...pattern].every((c, i) => c === '?' || c === key[i])) return id;
   }
-  return 'NONE';
+  const count = [...key].filter((c) => c === '1').length;
+  // Pojedynczy palec liczy się jako "jeden" tylko dla wskazującego
+  // (sam środkowy lub serdeczny to najczęściej przypadkowe ułożenie dłoni).
+  if (count === 1) return key === '01000' ? 'ONE' : 'NONE';
+  return BY_COUNT[count] ?? 'NONE'; // pięść (00000) = brak gestu
 }
 
 // ---- Progi do dostrojenia (wartości z panelu debug w App) ----
